@@ -19,8 +19,16 @@ jobs:
       - run: pip install pillow requests passlib argon2-cffi
       - run: python -m unittest discover -s agent_evals/tests -t .
         working-directory: opera-expense-mcp
+  agent-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements-dev.txt && python -m pytest
+        working-directory: opera-expense-mcp
   evals:
-    needs: engine-tests
+    needs: [engine-tests, agent-tests]
     runs-on: [self-hosted, opera-eval-stack]
     timeout-minutes: 90
     steps:

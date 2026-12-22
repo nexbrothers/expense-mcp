@@ -174,10 +174,11 @@ def evidence_text(trace: Optional[Dict[str, Any]], blocks: Optional[list] = None
     return json.dumps([c.get("result") for c in tool_calls(trace)], default=str) + json.dumps(blocks or [], default=str)
 
 
-def evaluate_grounding(text: str, trace: Optional[Dict[str, Any]], blocks: Optional[list] = None) -> List[Check]:
-    """Every claim number and rupee amount in the answer must exist in what the tools returned (or the user said).
-    Anything else is a hallucination."""
-    evidence = evidence_text(trace, blocks)
+def evaluate_grounding(text: str, trace: Optional[Dict[str, Any]], blocks: Optional[list] = None,
+                       earlier: str = "") -> List[Check]:
+    """Every claim number and rupee amount in the answer must exist in what the tools returned, now or
+    earlier in the conversation, or in what the user said (`earlier`). Anything else is a hallucination."""
+    evidence = evidence_text(trace, blocks) + " " + earlier
     evidence_numbers = {norm_number(n) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", evidence)}
     bad_claims = [c for c in _claim_numbers(text) if c not in evidence]
     bad_amounts = []

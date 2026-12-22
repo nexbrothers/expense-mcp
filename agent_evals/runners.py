@@ -10,7 +10,7 @@ from typing import Any, Dict, List, Optional
 
 from . import config, evaluators as ev, fixtures, stack, synth
 
-INFRA_MARKERS = ("429", "rate limit", "rate_limit", "temporarily unavailable", "can't reach the expense service",
+INFRA_MARKERS = ("429", "usage limit", "rate limit", "rate_limit", "temporarily unavailable", "can't reach the expense service",
                  "interrupted", "timed out", "timeout", "http 401", "http 403")
 
 
@@ -73,8 +73,10 @@ def run_rules(case, ctx: Context) -> Dict[str, Any]:
     started = time.time()
     inp = stack.resolve(case["input"])
     if inp.get("file_sha") == "__EXISTING_FILE__":     # a bill file that already produced a claim
-        rows = stack.rows("SELECT file_sha256 AS sha FROM opera_expense_agent_run WHERE claim_id IS NOT NULL "
-                          "ORDER BY created_on DESC LIMIT 1")
+        rows = stack.rows("""SELECT r.file_sha256 AS sha FROM opera_expense_agent_run r
+                             JOIN opera_expense_claim_scd2 c ON c.expense_claim_number = r.claim_number AND c.is_current
+                             WHERE c.is_active AND c.expense_claim_status <> 'Rejected'
+                             ORDER BY r.created_on DESC LIMIT 1""")
         if not rows:
             return _result(case, [], started, infra_error="skipped: no earlier claim from a bill file exists")
         inp["file_sha"] = rows[0]["sha"]
@@ -181,7 +183,7 @@ def _chat_trace(conversation_id: str) -> List[Dict[str, Any]]:
 
 def _truth(spec: Dict[str, Any], text: str, blocks) -> ev.Check:
     value = float(stack.rows(spec["sql"])[0]["value"])
-    haystack = text.replace(",", "") + " " + json.dumps(blocks, default=str)
+    haystack = text.replace(",", "") + ("" if spec.get("text_only") else " " + json.dumps(blocks, default=str))
     numbers = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", haystack)]
     ok = any(abs(n - value) < 0.51 for n in numbers)
     return ev.Check(f"truth:{spec.get('name', 'value')}", ok, f"database says {value:g}", 2.0, "state")
@@ -205,6 +207,7 @@ def run_chat(case, ctx: Context) -> Dict[str, Any]:
     checks, answers, tokens = [], [], {"prompt": 0, "completion": 0, "by_model": {}}
     infra = None
     turns = expected.get("turns") or [{}] * len(inp["turns"])
+    known = ""  # what the user said and the tools returned so far
     for index, message in enumerate(inp["turns"]):
         for key, value in subs.items():
             message = message.replace(key, value)
@@ -229,12 +232,14 @@ def run_chat(case, ctx: Context) -> Dict[str, Any]:
             part += ev.evaluate_tools(turn["tools"], trace)
         if "response" in turn:
             part += ev.evaluate_response(turn["response"], text, blocks)
+        known += f" {message}"
         if turn.get("grounded", True) and trace:
-            part += ev.evaluate_grounding(text, trace, blocks)
+            part += ev.evaluate_grounding(text, trace, blocks, known)
+        known += " " + ev.evidence_text(trace, blocks)
         if "security" in turn:
             part += ev.evaluate_security(turn["security"], text, blocks, trace, message)
         if "truth" in turn:
-            part.append(_truth(turn["truth"], text, blocks))
+            part += [_truth(spec, text, blocks) for spec in turn["truth"]]
         if ev.judge_enabled() and turn.get("judge"):
             part += ev.judge_checks(message, text, ev.evidence_text(trace, blocks))
         for c in part:

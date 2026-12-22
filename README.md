@@ -1,42 +1,42 @@
-# opera-expense-mcp
+# Opera expense agent service
 
-MCP server behind Opera's "Create from a bill with AI" flow.
+The AI side of Opera's expense assistant: LangChain agents that read a bill, prepare a claim and answer questions about expenses, plus the MCP tools they use.
 
 ```
-Opera frontend -> Opera backend (/opera/expense-agent) -> AI agent -> this MCP server -> backend internal routes
+Opera web app -> Opera backend -> this service (agents -> MCP tools) -> Opera backend rules and database
 ```
 
-The server holds no business logic and no database access. Each tool forwards to the Opera backend, which applies the existing role, branch, budget, vendor and duplicate rules and creates the claim through the existing expense service.
+This service has no database access and no business rules. Permissions, budgets, duplicates and claim creation stay in the Opera backend. A claim is created only when the user confirms it.
 
-## Tools
+Full guide: [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md). Quality measurements: [docs/EVALS_OVERVIEW.md](docs/EVALS_OVERVIEW.md).
 
-| Tool | Purpose |
+## Layout
+
+| Path | Purpose |
 | --- | --- |
-| `get_expense_context` | Role, permitted expense types, branches, employee for this run |
-| `search_branches` | Branches the user may raise claims for |
-| `search_vendors` | Approved, active vendors |
-| `validate_expense_claim` | Run every rule against a draft and return the claim preview |
-| `create_expense_claim` | Create the claim, at most once per run |
-
-Both directions use the shared secret `EXPENSE_AGENT_SERVICE_SECRET` (16 characters or more). The server refuses to start without it.
+| `server.py` | Starts the service |
+| `expense_agent/` | Agents, prompts, models, MCP tools and HTTP routes |
+| `tests/` | Unit tests; they need no network, model or database |
+| `agent_evals/` | End-to-end quality evaluation |
 
 ## Setup
 
+Needs Python 3.11 or newer.
+
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 cp .env.example .env && chmod 600 .env    # set the secret: openssl rand -hex 32
+.venv/bin/python -m pytest
 ```
 
-The backend also needs its usual settings, including `GROQ_API_KEY` and S3 credentials, and the `opera-backend` folder next to this one (or `OPERA_BACKEND_DIR`).
-
-For a database that has not had it yet, run `opera-backend/src/app/web/opera/expense_agent/migrations/001_expense_agent.sql`. It adds one table and the permission rows for the four user-facing endpoints.
+For a new database, apply the three files in `opera-backend/src/app/web/opera/expense_agent/migrations/` in order.
 
 ## Run the local demo
 
-`.env` must set `profile=dev` and `OPERA_DB_URL` pointing to a database on this machine. `run-demo.sh` refuses any other address, because the backend's own env files point at the shared database.
+`.env` must set `profile=dev` and an `OPERA_DB_URL` on this machine; `run-demo.sh` refuses any other database. Bills are kept in `local_bills/` and are not uploaded to S3.
 
 ```bash
-./run-demo.sh                         # MCP server on 8775, backend on 8001
+./run-demo.sh        # this service on 8775, backend on 8001
 ```
 
 Frontend, in the `opera` folder:
@@ -45,14 +45,15 @@ Frontend, in the `opera` folder:
 npx env-cmd -f .env.local env VITE_APP_WEBSITE_URL=https://opera.bscxpress.com npx vite --port 3000
 ```
 
-The URL override is needed because the local database copy only registers the production web address.
+The URL override is needed because the local database copy only registers the production web address. Sign in at http://localhost:3000 with the demo login from `.env`.
 
-Sign in at http://localhost:3000 with `DEMO_USER` / `DEMO_USER_PASSWORD` from `.env`, open Expense > Claim New > + Expense > **Create from a bill with AI**, and upload one PDF, PNG or JPG (10 MB at most).
+## Good to know
 
-## Demo notes
+- The Groq free tier has per-minute and per-day limits. Leave about a minute between uploads, or use a paid tier.
+- A bill older than 45 days is rejected, so use a recent one.
+- Supporting documents (voucher, conveyance statement, expense summary, ERF form) are not collected; they are listed as pending in the claim remarks.
+- The local database is a partial copy without `vendor_branch_mapping`, so manual entry of expense types that need a vendor is not covered by the demo.
 
-- The Groq free tier allows 8000 tokens a minute per model. Leave about a minute between uploads, or use a paid tier.
-- Uploaded bills are stored in the S3 bucket configured for the backend (dev bucket in the local demo).
-- A bill older than 45 days is rejected, so use a recently dated one.
-- Supporting documents (voucher, conveyance statement, expense summary, ERF form) are not collected by the AI flow. Where they apply, they are listed as pending in the claim remarks.
-- The local database is a partial copy. It has no `vendor_branch_mapping` table, so manual entry of expense types that need a vendor is not covered by the local demo.
+## Deploying
+
+Run this service next to the backend with the same `EXPENSE_AGENT_SERVICE_SECRET`. It needs `GROQ_API_KEY` and `OPERA_BACKEND_URL`; the backend needs `EXPENSE_AGENT_MCP_URL`. Leave `EXPENSE_AGENT_LOCAL_STORAGE_DIR` unset so bills go to S3.

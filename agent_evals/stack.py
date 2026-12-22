@@ -107,37 +107,62 @@ def demo_identity() -> str:
     return sql(f"SELECT email FROM iam_users WHERE user_name = {lit(user)} LIMIT 1").strip()
 
 
+def service_env() -> Dict[str, str]:
+    """The settings run-demo.sh uses: bills stay in a local folder and the model key comes from the backend."""
+    env = {**os.environ, **env_file(config.ROOT / ".env")}
+    env.setdefault("EXPENSE_AGENT_LOCAL_STORAGE_DIR", str(config.ROOT / "local_bills"))
+    if not env.get("GROQ_API_KEY"):
+        backend_env = config.BACKEND_DIR / "src/app/environments" / f".env.{env.get('profile', 'dev').lower()}"
+        env["GROQ_API_KEY"] = env_file(backend_env).get("GROQ_API_KEY", "")
+    return env
+
+
 class Instance:
-    """A second backend on another port with extra environment settings, using the same local
-    database and MCP server. Used to break things on purpose without touching the main stack."""
+    """A second agent service and backend on other ports with extra environment settings, using the
+    same local database. Used to break things on purpose without touching the main stack."""
 
     def __init__(self, overrides: Dict[str, str], port: int = 8002):
-        self.overrides, self.port, self.proc = overrides, port, None
+        self.overrides, self.port, self.procs = overrides, port, []
+        self.agent_port = port + 1000
         self.base = f"http://127.0.0.1:{port}/opera-services"
 
-    def __enter__(self):
-        env = {**os.environ, **env_file(config.ROOT / ".env"), **self.overrides}
-        if not _LOCAL_DB.search(env.get("OPERA_DB_URL", "")):
-            raise SystemExit("Refusing to start a test instance: OPERA_DB_URL is not a local database.")
-        self.proc = subprocess.Popen(
-            [config.BACKEND_PYTHON, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(self.port)],
-            cwd=str(config.BACKEND_DIR / "src"), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    def _start(self, command, cwd, env):
+        self.procs.append(subprocess.Popen(
+            command, cwd=str(cwd), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+
+    @staticmethod
+    def _wait(url: str) -> bool:
         for _ in range(90):
             try:
-                requests.get(f"{self.base}/v1/iam/app-token/fetch-app-token", timeout=2)
-                return self
+                requests.get(url, timeout=2)
+                return True
             except requests.RequestException:
                 time.sleep(2)
+        return False
+
+    def __enter__(self):
+        agent = f"http://127.0.0.1:{self.agent_port}"
+        env = {**service_env(), "MCP_PORT": str(self.agent_port), "EXPENSE_AGENT_URL": agent,
+               "EXPENSE_AGENT_MCP_URL": f"{agent}/mcp",
+               "OPERA_BACKEND_URL": f"{self.base}/v4/opera/expense-agent/internal", **self.overrides}
+        if not _LOCAL_DB.search(env.get("OPERA_DB_URL", "")):
+            raise SystemExit("Refusing to start a test instance: OPERA_DB_URL is not a local database.")
+        self._start([str(config.ROOT / ".venv/bin/python"), "server.py"], config.ROOT, env)
+        self._start([config.BACKEND_PYTHON, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1",
+                     "--port", str(self.port)], config.BACKEND_DIR / "src", env)
+        if self._wait(f"{agent}/health") and self._wait(f"{self.base}/v1/iam/app-token/fetch-app-token"):
+            return self
         self.__exit__()
-        raise SystemExit("The test backend instance did not start.")
+        raise SystemExit("The test instance did not start.")
 
     def __exit__(self, *exc):
-        if self.proc:
-            self.proc.terminate()
+        for proc in self.procs:
+            proc.terminate()
+        for proc in self.procs:
             try:
-                self.proc.wait(timeout=20)
+                proc.wait(timeout=20)
             except subprocess.TimeoutExpired:
-                self.proc.kill()
+                proc.kill()
 
 
 _TOKEN = re.compile(r"\{(today|month|last_month|this_month|this_year|last_month_year|year)([+-]\d+)?\}")

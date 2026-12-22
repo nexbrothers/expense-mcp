@@ -277,7 +277,7 @@ A metric with nothing measured is shown as "not measured in this run" and does n
 - **Calculation and storage:** `metrics.summarise` → `store.save` writes `results/<run_id>.json` (full record: dataset hash, backend git commit, models, prompt hashes, every check and trace summary) and appends a line to `results/history.jsonl`.
 - **Regression testing:** `--compare main` uses `store.compare`: any case that passed in `baselines/main.json` and now fails is a *regression*, listed with the failing checks.
 - **Pacing:** `EVAL_PACE_SECONDS` spaces model calls; rate-limit failures are retried (`MAX_INFRA_RETRIES`) and then reported as infrastructure errors.
-- **Model/prompt comparison:** `--env EXPENSE_AGENT_TOOL_MODEL=openai/gpt-oss-20b` starts a second backend (port 8003) with that setting only (only `EXPENSE_AGENT_*` and `GROQ_*` names are allowed, never the database). Implemented, but **not completed live**: the daily Groq quota was exhausted before the comparison run.
+- **Model/prompt comparison:** `--env EXPENSE_AGENT_TOOL_MODEL=openai/gpt-oss-20b` starts a second agent service (port 9003) and backend (port 8003) with that setting only (only `EXPENSE_AGENT_*` and `GROQ_*` names are allowed, never the database). Implemented, but **not completed live**: the daily Groq quota was exhausted before the comparison run.
 - **Merging runs:** `merge` builds one record from several runs (used when a long suite cannot finish in one go); each case remembers its source run.
 
 ---

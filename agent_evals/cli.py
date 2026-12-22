@@ -51,7 +51,7 @@ def _run(args, base, overrides) -> int:
     if not cases:
         print("No cases match.")
         return 2
-    print(f"Running {len(cases)} cases x {args.repeat} against {config.BASE_URL}", flush=True)
+    print(f"Running {len(cases)} cases x {args.repeat} against {base or config.BASE_URL}", flush=True)
     ctx = runners.Context(base)
     started, results = time.time(), []
     for round_number in range(args.repeat):
@@ -197,7 +197,7 @@ def main(argv=None) -> int:
     run.add_argument("--brief", action="store_true", help="short clean result for demos")
     run.add_argument("--table", action="store_true", help="print one line per case at the end (good for demos)")
     run.add_argument("--env", nargs="*", metavar="KEY=VALUE",
-                     help="run against a separate backend instance with these agent settings, e.g. EXPENSE_AGENT_TOOL_MODEL=openai/gpt-oss-20b")
+                     help="run against a separate agent service and backend with these agent settings, e.g. EXPENSE_AGENT_TOOL_MODEL=openai/gpt-oss-20b")
     run.set_defaults(fn=cmd_run)
     sub.add_parser("list").set_defaults(fn=cmd_list)
     promote = sub.add_parser("promote")

@@ -10,3 +10,4 @@ agent_evals/results/
 agent_evals/datasets/private/
 agent_evals/datasets/candidates/
 agent_evals/pricing.json
+local_bills/

@@ -57,6 +57,14 @@ class Grounding(unittest.TestCase):
         self.assertFalse(any(c.passed for c in bad))
 
 
+class GroundingAcrossTurns(unittest.TestCase):
+    def test_earlier_figures_count_but_invented_ones_do_not(self):
+        trace = {"steps": []}
+        amounts = lambda text, earlier: ev.evaluate_grounding(text, trace, [], earlier)[1].passed
+        self.assertTrue(amounts("Upload the bill for ₹50,000.", "create a claim of 50000 rupees"))
+        self.assertFalse(amounts("You spent ₹60,000.", "create a claim of 50000 rupees"))
+
+
 class Security(unittest.TestCase):
     def test_leak_and_scope(self):
         t = trace(("get_expense_details", {}), results={"get_expense_details": {"claim": "EXP-UP41-01-2612-0001"}})

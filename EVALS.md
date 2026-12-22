@@ -89,7 +89,7 @@ Usually under 30 seconds per bill. In our test some took about 3 minutes because
 The user gets a message, and no claim is created. They can try again or fill in the normal form.
 
 **Where do the bills go?**
-The bill is stored in cloud storage, and its image is sent to an outside AI service (Groq) to be read.
+The bill is stored in cloud storage (in demos, in a local folder), and its image is sent to an outside AI service (Groq) to be read.
 
 **Is 87% the accuracy we will get in real use?**
 Not necessarily. It comes from a small number of bills. A larger set of different bills is needed for a reliable figure.
@@ -278,12 +278,12 @@ Code: `opera-backend/src/app/web/opera/expense_agent/`.
 | Step | File | What happens |
 |---|---|---|
 | Receive | `controller/expense_agent_controller.py` | Accepts one PDF, PNG or JPG up to 10 MB |
-| Store | `service/expense_agent_service.py` | Saves the file to cloud storage |
-| Read | `service/expense_agent_llm.py` | A vision model returns amount, date, number and so on (first 3 pages of a PDF) |
-| Think | `service/expense_agent_service.py` | A second model picks tools, at most 8 steps |
+| Store | `service/expense_agent_storage_service.py` | Saves the file to cloud storage, or to a local folder in demos |
+| Read | `expense_agent/extraction.py` | A vision model returns amount, date, number and so on (first 3 pages of a PDF) |
+| Think | `expense_agent/claim_agent.py` | A second model picks tools, at most 8 steps |
 | Tools | `opera-expense-mcp/server.py` | MCP tools pass the request to Opera |
-| Rules | `service/expense_agent_tools_service.py` | Opera checks the draft |
-| Create | `service/expense_agent_tools_service.py` | Checks the rules again, then uses Opera's normal claim service |
+| Rules | `service/expense_agent_rules_service.py` | Opera checks the draft |
+| Create | `service/expense_agent_claim_service.py` | Checks the rules again, then uses Opera's normal claim service |
 
 **Models used:** `qwen/qwen3.8-27b` reads the bill; `openai/gpt-oss-120b` chooses tools, with `openai/gpt-oss-20b` as backup.
 
@@ -296,15 +296,14 @@ Code: `opera-backend/src/app/web/opera/expense_agent/`.
 Run from `opera-expense-mcp/`, with the servers started by `./run-demo.sh`.
 
 ```bash
-PY=../opera-backend/.python310/bin/python
+PY=../opera-backend/.python310/bin/python; export PYTHONPATH=.
 
-$PY evals/run.py                    # reading test, 8 sample bills
-$PY evals/run.py --report           # rebuild its page, no AI calls
-$PY evals/e2e.py                    # end to end, sample bills (creates claims)
-$PY evals/e2e.py --prod10           # end to end, 10 production bills (creates claims)
-$PY evals/e2e.py --prod10 --report  # rebuild the page, no AI calls
-$PY evals/e2e.py --prod10 --short   # short result in the terminal, no AI calls
+$PY -m agent_evals run --suite rules        # business rules, no AI calls
+$PY -m agent_evals run --suite extraction   # reading accuracy
+$PY -m agent_evals run --suite create       # bill to created claim (local database)
 ```
+
+See `docs/EVALS_OVERVIEW.md` for the full guide.
 
 ## Adding a new bill
 
