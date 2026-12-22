@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.env
+*.log
+evals/bills/
+evals/cases.json
+evals/results/
+evals/prod/
+agent_evals/results/
+agent_evals/datasets/private/
+agent_evals/datasets/candidates/
+agent_evals/pricing.json

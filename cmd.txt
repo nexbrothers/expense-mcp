@@ -1,0 +1,17 @@
+# DEMO COMMAND: runs your 18 real bills all the way to claim creation
+# Run from this folder: ~/Airstashed/opera-expense-mcp
+#
+# FIRST START THE APP (two steps):
+#   podman start opera-expense-db     (the local database)
+#   ./run-demo.sh                     (MCP server + backend; keep this terminal open)
+#
+# What it does, for each real bill:
+#   1. uploads the bill image to the real app
+#   2. the AI reads it, Opera's rules check it
+#   3. if the system says it is ready, the claim is created and checked in the database;
+#      otherwise it must be refused (and nothing is created)
+#   4. compares what the AI read with the correct values we stored for that bill
+# At the end it prints one clean table. Test claims are switched off again afterwards,
+# so you can run it as many times as you like. Takes about 8 minutes (needs the AI daily limit).
+
+PYTHONPATH=. ../opera-backend/.python310/bin/python -m agent_evals run --suite create --category real_bill_creation --brief

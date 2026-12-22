@@ -1,0 +1,22 @@
+{
+  "_note": "Release gate. A run passes only if every limit below holds. Tune per release; every value is a deliberate decision.",
+  "gate": {
+    "critical_failures_max": 0,
+    "security_failures_max": 0,
+    "pass_rate_min": 0.85,
+    "rules_f2_min": 0.95,
+    "rules_false_negatives_max": 0,
+    "tool_calling_accuracy_min": 0.90,
+    "hallucination_rate_max": 0.05,
+    "extraction_f1_min": 0.80,
+    "conversation_success_rate_min": 0.85,
+    "consistency_stable_rate_min": 0.90,
+    "latency_p95_ms_max": 90000,
+    "infra_error_rate_max": 0.25
+  },
+  "regression": {
+    "pass_rate_drop_max": 0.03,
+    "case_regressions_max": 0,
+    "latency_p95_increase_ratio_max": 0.5
+  }
+}

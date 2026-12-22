@@ -1,0 +1,36 @@
+# Template: copy to .github/workflows/agent-evals.yml in the repository that holds opera-expense-mcp.
+# The 'pr' job needs the local stack (backend + MCP + the local database copy), so it runs on a self-hosted runner
+# that has them; the unit tests alone (python -m unittest) need nothing and can run on any runner.
+name: agent-evals
+on:
+  pull_request:
+  schedule:
+    - cron: "0 2 * * *"      # nightly
+  workflow_dispatch:
+    inputs:
+      mode: { description: "pr | release | nightly", default: release }
+jobs:
+  engine-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.10" }
+      - run: pip install pillow requests passlib argon2-cffi
+      - run: python -m unittest discover -s agent_evals/tests -t .
+        working-directory: opera-expense-mcp
+  evals:
+    needs: engine-tests
+    runs-on: [self-hosted, opera-eval-stack]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash agent_evals/ci_gate.sh ${{ github.event_name == 'pull_request' && 'pr' || (github.event_name == 'schedule' && 'nightly' || inputs.mode) }}
+        working-directory: opera-expense-mcp
+        env:
+          EVAL_BASE_URL: http://127.0.0.1:8001/opera-services
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results
+          path: opera-expense-mcp/agent_evals/results/
