@@ -84,35 +84,55 @@ def clean_text(text: str) -> str:
     return text
 
 
+# The worker for one chat question: build the agent, ask it, and package the answer.
 async def answer(conversation_id: str, message: str, history: List[Dict[str, str]],
                  trace: Optional[Trace] = None) -> Dict[str, Any]:
     """Answer one message: {"text", "blocks", "memory", "trace"}. `history` is oldest first."""
+    # note the start time, to measure how long the answer takes
     started = time.monotonic()
+    # the diary of steps; start an empty one if none was given
     trace = Trace() if trace is None else trace
+    # load the tools and keep what this one question uses and produces (cards, steps)
     turn = ChatTurn(conversation_id, await load_tools(), trace)
+    # turn old messages into the format the LLM library understands (user or AI message)
     past = [(HumanMessage if m["role"] == "user" else AIMessage)(m["content"]) for m in history]
+    # the answer starts empty
     text = ""
     try:
+        # build the agent
         agent = create_agent(
+            # the brain (LLM) and the tools it is allowed to use
             tool_model(MAX_TOKENS), turn.agent_tools(),
+            # the rule book (system prompt), with today's date filled in
             system_prompt=CHAT_PROMPT.format(today=date.today().strftime("%A, %d %B %Y")),
+            # safety: limit how much tool data the LLM gets
             middleware=[LimitToolResults(),
+                        # use a backup model if needed, record each step, and limit the LLM calls
                         ModelPolicy(fallback_model(MAX_TOKENS), trace, "chat_step", MAX_MODEL_CALLS)],
         )
+        # run the agent (the LLM is called here) and take its last message
         last = (await agent.ainvoke({"messages": [*past, HumanMessage(message)]}))["messages"][-1]
+        # use it only if it is a real answer, not another request to run a tool
         if isinstance(last, AIMessage) and not last.tool_calls:
             text = clean_text(last.text)
+    # the AI could not answer (for example usage limit): show the reason
     except ModelUnavailable as exc:
         text = str(exc)
+    # still no answer: use a default sentence
     if not text:
         text = "Here is what I found." if turn.blocks else "I couldn't work that out. Could you rephrase it?"
 
     # Claim numbers shown are remembered so follow-ups like "why was the second rejected?" resolve.
     shown = [row["expense_claim_number"] for b in turn.blocks if b["type"] == "table" for row in b["rows"]]
+    # send everything back
     return {
+        # the answer in words
         "text": text,
+        # things to draw on screen: table, card, upload box
         "blocks": turn.blocks,
+        # what to remember for the next question
         "memory": text + (f" [claims shown: {', '.join(shown)}]" if shown else ""),
+        # the steps taken and the time used, for "See how"
         "trace": {"steps": trace, "total_ms": round((time.monotonic() - started) * 1000),
                   "prompt_version": CHAT_PROMPT_VERSION},
     }

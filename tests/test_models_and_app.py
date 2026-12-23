@@ -77,7 +77,7 @@ def image():
     return data.getvalue()
 
 
-@pytest.mark.parametrize("path", ["/agent/extract", "/agent/claim", "/agent/chat", "/mcp"])
+@pytest.mark.parametrize("path", ["/agent/extract", "/agent/claim", "/agent/reply", "/agent/chat", "/mcp"])
 async def test_secret_is_required(client, path):
     assert (await client.post(path, headers={"Authorization": "Bearer wrong"})).status_code == 401
     assert (await client.get("/health", headers={"Authorization": ""})).status_code == 200

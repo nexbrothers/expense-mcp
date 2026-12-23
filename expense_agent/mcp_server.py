@@ -93,7 +93,7 @@ async def list_my_expenses(
     conversation_id: str, status: str = "", month: int = 0, year: int = 0,
     expense_type: str = "", search: str = "", limit: int = 10, sort: str = "newest",
 ) -> dict[str, Any]:
-    """The user's expense claims, newest first. Filter by status (Pending, Approved, Rejected,
+    """Expense claims the signed-in user raised (never other people's), newest first. Filter by status (Pending, Approved, Rejected,
     Paid, Partially Paid), claim month and year (numbers), expense type text, or free text
     (claim number, bill number, branch, rejection reason). sort is newest, amount_high or amount_low; use amount_high for
     "biggest". Returns up to `limit` claims (each rejected one with its rejection_reason), the
@@ -113,7 +113,7 @@ async def get_expense_details(conversation_id: str, claim_number: str) -> dict[s
 
 @mcp.tool()
 async def spending_summary(conversation_id: str, year: int = 0, month: int = 0) -> dict[str, Any]:
-    """Total claimed per month and for the whole calendar year (`year_total`), rejected claims
+    """Total the signed-in user claimed per month and for the whole calendar year (`year_total`), rejected claims
     excluded, and, when a month is given, the split by expense type for that month. Not for counting claims."""
     return await _backend("chat/spending", {"conversation_id": conversation_id, "year": year, "month": month})
 

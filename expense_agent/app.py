@@ -2,6 +2,7 @@
 
 POST /agent/extract  bill bytes (Content-Type says which kind) -> {"extraction", "trace"}
 POST /agent/claim    {"run_id", "extraction"} -> lines of {"event"}, then {"result": {"summary", "trace"}}
+POST /agent/reply    {"facts"} -> {"text", "trace"}; text is "" when no usable reply could be written
 POST /agent/chat     {"conversation_id", "message", "history"} -> lines of {"started"} and {"step"}, then
                      {"result": {"text", "blocks", "memory", "trace"}}
 GET  /health         no secret needed
@@ -20,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
 
-from . import chat_agent, claim_agent
+from . import bill_reply, chat_agent, claim_agent
 from .config import settings
 from .errors import ModelUnavailable, ToolsUnavailable, UnreadableBill
 from .extraction import read_bill
@@ -36,6 +37,10 @@ UNEXPECTED = "Something went wrong while processing the request."
 class ClaimRequest(BaseModel):
     run_id: str
     extraction: Dict[str, Any]
+
+
+class ReplyRequest(BaseModel):
+    facts: Dict[str, Any]
 
 
 class HistoryMessage(BaseModel):
@@ -109,12 +114,35 @@ async def claim(request: Request):
     return _stream(work)
 
 
-async def chat(request: Request):
+async def reply(request: Request) -> JSONResponse:
     try:
-        body = ChatRequest.model_validate_json(await request.body())
+        body = ReplyRequest.model_validate_json(await request.body())
     except ValidationError:
         return JSONResponse({"error": "Invalid request."}, 400)
+    trace = Trace()
+    try:
+        text = await bill_reply.write_reply(body.facts, trace)
+    except Exception as exc:
+        return _error(exc)
+    return JSONResponse({"text": text, "trace": trace})
+
+
+# Entry point for POST /agent/chat: the backend sends a question here.
+# It only checks the request and starts the chat agent; the thinking is in chat_agent.answer.
+async def chat(request: Request):
+    try:
+        # read what the backend sent and check it has conversation_id, message and history
+        body = ChatRequest.model_validate_json(await request.body())
+    except ValidationError:
+        # something is missing or wrong: reply "bad request" (400) and stop here
+        return JSONResponse({"error": "Invalid request."}, 400)
+    # turn each old message into a plain dictionary: {"role": ..., "content": ...}
     history = [m.model_dump() for m in body.history]
+    # start the agent and send its updates back one line at a time:
+    #   _stream            sends the lines to the backend
+    #   lambda send        "send" is how the agent posts an update
+    #   chat_agent.answer  does the real work (calls the LLM and tools)
+    #   Trace(send)        records each step and sends it as it happens
     return _stream(lambda send: chat_agent.answer(body.conversation_id, body.message, history, Trace(send)))
 
 
@@ -145,6 +173,7 @@ def create_app():
     app.router.routes += [
         Route("/agent/extract", extract, methods=["POST"]),
         Route("/agent/claim", claim, methods=["POST"]),
+        Route("/agent/reply", reply, methods=["POST"]),
         Route("/agent/chat", chat, methods=["POST"]),
         Route("/health", health),
     ]

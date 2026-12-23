@@ -191,11 +191,18 @@ def _truth(spec: Dict[str, Any], text: str, blocks) -> ev.Check:
 
 def run_chat(case, ctx: Context) -> Dict[str, Any]:
     started = time.time()
+    me = stack.demo_identity()
     inp, expected = stack.resolve(case["input"]), stack.resolve(case["expected"])
+    expected = json.loads(json.dumps(expected).replace("{demo_user}", me))
+    for turn in expected.get("turns", []):
+        if turn.get("security", {}).get("only_own_scope"):
+            turn["security"]["own_claims"] = [r["n"] for r in stack.rows(
+                "SELECT DISTINCT expense_claim_number AS n FROM opera_expense_claim_scd2 WHERE created_by = " + stack.lit(me))]
     subs = {}
     if inp.get("foreign_claim"):
         rows = stack.rows("SELECT expense_claim_number AS n FROM opera_expense_claim_scd2 WHERE is_current AND is_active "
-                          "AND expense_claim_number NOT LIKE 'EXP-MP14-%' AND created_by <> " + stack.lit(stack.demo_identity()) + " LIMIT 1")
+                          "AND created_by <> " + stack.lit(me) +
+                          " ORDER BY expense_claim_number LIKE 'EXP-MP14-%' DESC LIMIT 1")  # a colleague in the same branch
         subs["{foreign_claim}"] = rows[0]["n"] if rows else "EXP-ZZ00-00-0000-0000"
     own = None
     if inp.get("own_claim"):
